@@ -4,7 +4,6 @@
  */
 
 const { getConfig, saveMessage, messageExistsByDeviceId } = require('./db');
-const { dispatchWebhooks } = require('./webhookDispatcher');
 const teltonika = require('./teltonika');
 const log       = require('./logger');
 
@@ -43,11 +42,6 @@ async function poll() {
       });
 
       log.info('Poller', `New SMS from ${msg.sender}: "${msg.text.substring(0, 50)}"`);
-
-      // Dispatch webhooks asynchronously
-      dispatchWebhooks('received', saved).catch(err => {
-        log.error('Poller', 'Webhook dispatch error:', err.message);
-      });
     }
   } catch (err) {
     // Downgrade connection-refused / timeout to WARNING to avoid log spam

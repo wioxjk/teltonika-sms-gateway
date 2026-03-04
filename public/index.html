@@ -211,9 +211,20 @@
       <div class="page-header">
         <div>
           <h2>Webhooks</h2>
-          <p>Forward SMS events to external services</p>
+          <p>Receive alerts from external apps (uptime-kuma, etc.) and send SMS</p>
         </div>
         <button class="btn btn-primary" onclick="App.openWebhookModal()">+ Add Webhook</button>
+      </div>
+      <div class="card" style="margin-bottom:16px;">
+        <strong style="display:block;margin-bottom:8px;">How it works</strong>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:8px;">
+          Each webhook has a unique URL. Configure your external app to POST JSON to that URL and this gateway will send an SMS.
+        </p>
+        <code style="font-size:12px;color:var(--primary);">POST /api/hooks/&lt;token&gt; — no auth required, the token is the secret</code>
+        <p style="color:var(--muted);font-size:13px;margin-top:8px;">
+          The <strong>message template</strong> supports <code style="color:var(--primary);">{{key}}</code> placeholders resolved from the JSON body.
+          For uptime-kuma the top-level <code style="color:var(--primary);">msg</code> field contains the full alert text.
+        </p>
       </div>
       <div class="card">
         <div class="table-wrap">
@@ -221,15 +232,14 @@
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Phone filter</th>
-                <th>URL</th>
-                <th>Events</th>
+                <th>Send SMS to</th>
+                <th>Webhook URL</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody id="webhook-list">
-              <tr><td colspan="6"><div class="empty-state"><div class="spinner"></div></div></td></tr>
+              <tr><td colspan="5"><div class="empty-state"><div class="spinner"></div></div></td></tr>
             </tbody>
           </table>
         </div>
@@ -381,37 +391,19 @@
     <div class="modal-body">
       <div class="form-group">
         <label>Name</label>
-        <input id="wh-name" placeholder="My webhook" />
+        <input id="wh-name" placeholder="Uptime-kuma alerts" />
       </div>
       <div class="form-group">
-        <label>URL</label>
-        <input id="wh-url" placeholder="https://example.com/webhook" />
-      </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label>HTTP Method</label>
-          <select id="wh-method">
-            <option value="POST">POST</option>
-            <option value="GET">GET</option>
-            <option value="PUT">PUT</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Events</label>
-          <select id="wh-events">
-            <option value="received">Received only</option>
-            <option value="sent">Sent only</option>
-            <option value="both">Both</option>
-          </select>
-        </div>
-      </div>
-      <div class="form-group">
-        <label>Phone number filter (leave empty for all)</label>
+        <label>Send SMS to (phone number)</label>
         <input id="wh-phone" placeholder="+46701234567" />
       </div>
       <div class="form-group">
-        <label>Extra headers (JSON object, optional)</label>
-        <textarea id="wh-headers" rows="3" placeholder='{"X-Api-Key": "secret"}'></textarea>
+        <label>Message template</label>
+        <input id="wh-template" placeholder="{{msg}}" />
+        <small style="color:var(--muted);font-size:11px;">
+          Use <code>{{key}}</code> or <code>{{key.subkey}}</code> — resolved from the incoming JSON body.
+          Default: <code>{{msg}}</code> (works for uptime-kuma).
+        </small>
       </div>
     </div>
     <div class="modal-footer">

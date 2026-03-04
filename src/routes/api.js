@@ -19,6 +19,9 @@
  *   POST   /api/webhooks
  *   PUT    /api/webhooks/:id
  *   DELETE /api/webhooks/:id
+ *
+ * Inbound webhooks (public — token is auth):
+ *   POST   /api/hooks/:token
  *   GET    /api/stats
  *   GET    /api/log-level
  *   PUT    /api/log-level
@@ -41,7 +44,7 @@ const {
 } = require('../db');
 
 const teltonika = require('../teltonika');
-const { dispatchWebhooks } = require('../webhookDispatcher');
+const { handleIncomingWebhook } = require('../webhookReceiver');
 const { requireApiToken, requireSession, requireAny } = require('../middleware/auth');
 const { triggerPoll } = require('../poller');
 const log = require('../logger');
@@ -180,10 +183,10 @@ router.get('/webhooks', requireSession, (req, res) => {
 });
 
 router.post('/webhooks', requireSession, (req, res) => {
-  const { name, phone_number, url, method, headers, events } = req.body || {};
-  if (!name || !url) return res.status(400).json({ error: 'name and url required' });
-  const hook = createWebhook({ name, phone_number, url, method, headers, events });
-  log.info('Webhooks', `Created webhook "${name}" → ${url}`);
+  const { name, phone_number, message_template } = req.body || {};
+  if (!name || !phone_number) return res.status(400).json({ error: 'name and phone_number required' });
+  const hook = createWebhook({ name, phone_number, message_template });
+  log.info('Webhooks', `Created webhook "${name}" → ${hook.phone_number}`);
   res.status(201).json(hook);
 });
 
@@ -198,6 +201,24 @@ router.delete('/webhooks/:id', requireSession, (req, res) => {
   deleteWebhook(req.params.id);
   log.info('Webhooks', `Deleted webhook id=${req.params.id}`);
   res.json({ success: true });
+});
+
+// ── Inbound webhook receiver (public — token is the auth) ─────────────────────
+
+router.post('/hooks/:token', async (req, res) => {
+  const { token } = req.params;
+  const payload   = req.body || {};
+  log.debug('Webhook', `Inbound request for token ${token.substring(0, 8)}…`);
+
+  try {
+    const result = await handleIncomingWebhook(token, payload);
+    if (!result.found) return res.status(404).json({ error: 'Webhook not found' });
+    if (!result.sent)  return res.status(result.error === 'Webhook is disabled' ? 403 : 500).json({ error: result.error });
+    res.json({ success: true, message_id: result.message_id });
+  } catch (err) {
+    log.error('Webhook', 'Inbound handler error:', err.message);
+    res.status(500).json({ error: 'Internal error' });
+  }
 });
 
 // ── SMS ───────────────────────────────────────────────────────────────────────
@@ -219,10 +240,6 @@ router.post('/sms/send', requireAny, async (req, res) => {
   try {
     const result = await teltonika.sendSMS(number, message);
     updateMessageStatus(saved.id, 'sent');
-
-    // Dispatch webhooks for sent event
-    dispatchWebhooks('sent', { ...saved, status: 'sent' }).catch(() => {});
-
     res.json({ success: true, message_id: saved.id, device_response: result });
   } catch (err) {
     updateMessageStatus(saved.id, 'failed');

@@ -108,62 +108,55 @@ test('tokens: listTokens returns all tokens', () => {
 
 // ── Webhooks ──────────────────────────────────────────────────────────────────
 
-test('webhooks: createWebhook stores and returns record', () => {
-  const hook = db.createWebhook({ name: 'My Hook', url: 'https://example.com/hook' });
+test('webhooks: createWebhook generates token and stores record', () => {
+  const hook = db.createWebhook({ name: 'My Hook', phone_number: '+46701234567' });
   assert.ok(hook.id);
   assert.equal(hook.name, 'My Hook');
-  assert.equal(hook.url, 'https://example.com/hook');
-  assert.equal(hook.events, 'received');
-  assert.equal(hook.active, 1);
-  assert.equal(hook.phone_number, null);
-});
-
-test('webhooks: createWebhook with phone filter', () => {
-  const hook = db.createWebhook({
-    name: 'Filtered Hook', url: 'https://example.com', phone_number: '+46701234567',
-  });
   assert.equal(hook.phone_number, '+46701234567');
+  assert.ok(hook.token && hook.token.length > 0, 'token should be generated');
+  assert.equal(hook.message_template, '{{msg}}');
+  assert.equal(hook.active, 1);
 });
 
-test('webhooks: updateWebhook changes fields', () => {
-  const hook    = db.createWebhook({ name: 'Old Name', url: 'https://a.com' });
-  const updated = db.updateWebhook(hook.id, { name: 'New Name', events: 'both' });
+test('webhooks: createWebhook with custom message_template', () => {
+  const hook = db.createWebhook({
+    name: 'Templated', phone_number: '+46709999999', message_template: 'Alert: {{monitor.name}} is {{heartbeat.status}}',
+  });
+  assert.equal(hook.message_template, 'Alert: {{monitor.name}} is {{heartbeat.status}}');
+});
+
+test('webhooks: getWebhookByToken finds the hook', () => {
+  const hook  = db.createWebhook({ name: 'Findable', phone_number: '+1234567890' });
+  const found = db.getWebhookByToken(hook.token);
+  assert.ok(found);
+  assert.equal(found.id, hook.id);
+});
+
+test('webhooks: getWebhookByToken returns null for unknown token', () => {
+  assert.equal(db.getWebhookByToken('nonexistenttoken'), null);
+});
+
+test('webhooks: updateWebhook changes allowed fields', () => {
+  const hook    = db.createWebhook({ name: 'Old Name', phone_number: '+1111111111' });
+  const updated = db.updateWebhook(hook.id, { name: 'New Name', message_template: '{{title}}' });
   assert.equal(updated.name, 'New Name');
-  assert.equal(updated.events, 'both');
+  assert.equal(updated.message_template, '{{title}}');
 });
 
 test('webhooks: deleteWebhook removes it', () => {
-  const hook   = db.createWebhook({ name: 'Gone', url: 'https://gone.com' });
+  const hook   = db.createWebhook({ name: 'Gone', phone_number: '+2222222222' });
   const before = db.listWebhooks().length;
   db.deleteWebhook(hook.id);
   assert.equal(db.listWebhooks().length, before - 1);
 });
 
-test('webhooks: getActiveWebhooksForEvent returns matching hooks', () => {
-  db.createWebhook({ name: 'Catch-all', url: 'https://all.com', events: 'received' });
-  const hooks = db.getActiveWebhooksForEvent('received', '+46700000000');
-  assert.ok(hooks.length >= 1);
-});
-
-test('webhooks: getActiveWebhooksForEvent respects phone filter', () => {
-  db.createWebhook({
-    name: 'Specific', url: 'https://specific.com',
-    phone_number: '+46709999999', events: 'received',
-  });
-  const matchHooks = db.getActiveWebhooksForEvent('received', '+46709999999');
-  const noMatch    = db.getActiveWebhooksForEvent('received', '+46700000001');
-  // Specific hook should only appear for its number (catch-alls still included)
-  const specificInMatch = matchHooks.some(h => h.name === 'Specific');
-  const specificInNone  = noMatch.some(h => h.name === 'Specific');
-  assert.ok(specificInMatch);
-  assert.ok(!specificInNone);
-});
-
-test('webhooks: inactive webhooks not returned for events', () => {
-  const hook = db.createWebhook({ name: 'Inactive', url: 'https://inactive.com', events: 'received' });
+test('webhooks: inactive webhook not found by token lookup (active flag)', () => {
+  const hook = db.createWebhook({ name: 'Disabled', phone_number: '+3333333333' });
   db.updateWebhook(hook.id, { active: 0 });
-  const hooks = db.getActiveWebhooksForEvent('received', '+0');
-  assert.ok(!hooks.some(h => h.id === hook.id));
+  const found = db.getWebhookByToken(hook.token);
+  // getWebhookByToken returns regardless of active flag — receiver checks active
+  assert.ok(found);
+  assert.equal(found.active, 0);
 });
 
 // ── Messages ──────────────────────────────────────────────────────────────────

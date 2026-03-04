@@ -276,17 +276,19 @@ const App = (() => {
     try {
       const hooks = await api('GET', '/webhooks');
       if (!hooks.length) {
-        tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state"><div class="icon">🔗</div>No webhooks configured</div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5"><div class="empty-state"><div class="icon">🔗</div>No webhooks configured</div></td></tr>';
       } else {
         tbody.innerHTML = hooks.map(h => {
-          const evtBadge = { received: 'badge-green', sent: 'badge-blue', both: 'badge-yellow' }[h.events] || 'badge-gray';
+          const hookUrl = `${window.location.origin}/api/hooks/${h.token}`;
           return `
             <tr>
               <td><strong>${esc(h.name)}</strong></td>
-              <td><span class="phone">${h.phone_number ? esc(h.phone_number) : '<span style="color:var(--muted)">All numbers</span>'}</span></td>
-              <td style="font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
-                  title="${esc(h.url)}">${esc(h.url)}</td>
-              <td><span class="badge ${evtBadge}">${h.events}</span></td>
+              <td><span class="phone">${esc(h.phone_number)}</span></td>
+              <td style="font-size:12px;">
+                <span style="font-family:monospace;word-break:break-all;">${esc(hookUrl)}</span>
+                <button class="btn btn-sm btn-outline btn-icon" style="margin-left:6px;"
+                  onclick="App.copyWebhookUrl('${esc(hookUrl)}')" title="Copy URL">📋</button>
+              </td>
               <td>
                 <label class="toggle">
                   <input type="checkbox" ${h.active ? 'checked' : ''} onchange="App.toggleWebhook(${h.id}, this.checked)" />
@@ -305,49 +307,35 @@ const App = (() => {
     }
   }
 
+  function copyWebhookUrl(url) {
+    navigator.clipboard?.writeText(url).then(() => toast('Webhook URL copied', 'success'));
+  }
+
   function openWebhookModal(id) {
     editingWebhookId = id || null;
     document.getElementById('webhook-modal-title').textContent = id ? 'Edit Webhook' : 'Add Webhook';
-    // Reset fields
-    ['wh-name','wh-url','wh-phone','wh-headers'].forEach(f => document.getElementById(f).value = '');
-    document.getElementById('wh-method').value = 'POST';
-    document.getElementById('wh-events').value = 'received';
+    ['wh-name', 'wh-phone', 'wh-template'].forEach(f => document.getElementById(f).value = '');
 
     if (id) {
-      // Populate from existing (fetch from list in DOM for simplicity)
       api('GET', '/webhooks').then(hooks => {
         const h = hooks.find(x => x.id === id);
         if (!h) return;
-        document.getElementById('wh-name').value   = h.name  || '';
-        document.getElementById('wh-url').value    = h.url   || '';
-        document.getElementById('wh-phone').value  = h.phone_number || '';
-        document.getElementById('wh-method').value = h.method || 'POST';
-        document.getElementById('wh-events').value = h.events || 'received';
-        if (h.headers) {
-          try { document.getElementById('wh-headers').value = JSON.stringify(JSON.parse(h.headers), null, 2); } catch {}
-        }
+        document.getElementById('wh-name').value     = h.name             || '';
+        document.getElementById('wh-phone').value    = h.phone_number     || '';
+        document.getElementById('wh-template').value = h.message_template || '{{msg}}';
       });
     }
     openModal('webhook-modal');
   }
 
   async function saveWebhook() {
-    const name         = document.getElementById('wh-name').value.trim();
-    const url          = document.getElementById('wh-url').value.trim();
-    const phone_number = document.getElementById('wh-phone').value.trim();
-    const method       = document.getElementById('wh-method').value;
-    const events       = document.getElementById('wh-events').value;
-    const rawHeaders   = document.getElementById('wh-headers').value.trim();
+    const name             = document.getElementById('wh-name').value.trim();
+    const phone_number     = document.getElementById('wh-phone').value.trim();
+    const message_template = document.getElementById('wh-template').value.trim() || '{{msg}}';
 
-    if (!name || !url) { toast('Name and URL are required', 'error'); return; }
+    if (!name || !phone_number) { toast('Name and phone number are required', 'error'); return; }
 
-    let headers = null;
-    if (rawHeaders) {
-      try { headers = JSON.parse(rawHeaders); } catch { toast('Invalid JSON in headers', 'error'); return; }
-    }
-
-    const payload = { name, url, method, events, headers };
-    if (phone_number) payload.phone_number = phone_number;
+    const payload = { name, phone_number, message_template };
 
     try {
       if (editingWebhookId) {
@@ -581,7 +569,7 @@ const App = (() => {
     init,
     refreshDashboard, loadDashboard,
     triggerPoll,
-    openWebhookModal, saveWebhook, toggleWebhook, deleteWebhook,
+    openWebhookModal, saveWebhook, toggleWebhook, deleteWebhook, copyWebhookUrl,
     openTokenModal, createToken, copyToken, toggleApiToken, deleteToken,
     saveConfig, testConnection, saveLogLevel, changePassword,
     openModal, closeModal,

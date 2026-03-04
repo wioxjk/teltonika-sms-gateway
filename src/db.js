@@ -51,15 +51,13 @@ function initDB() {
     );
 
     CREATE TABLE IF NOT EXISTS webhooks (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      name         TEXT NOT NULL,
-      phone_number TEXT,
-      url          TEXT NOT NULL,
-      method       TEXT NOT NULL DEFAULT 'POST',
-      headers      TEXT,
-      events       TEXT NOT NULL DEFAULT 'received',
-      active       INTEGER NOT NULL DEFAULT 1,
-      created_at   TEXT DEFAULT (datetime('now'))
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      name             TEXT NOT NULL,
+      token            TEXT NOT NULL UNIQUE,
+      phone_number     TEXT NOT NULL,
+      message_template TEXT NOT NULL DEFAULT '{{msg}}',
+      active           INTEGER NOT NULL DEFAULT 1,
+      created_at       TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS messages (
@@ -98,6 +96,24 @@ function initDB() {
     poll_interval:   process.env.POLL_INTERVAL   || '30',
   };
   for (const [key, value] of Object.entries(defaults)) upsert.run(key, value);
+
+  // Migrate webhooks table if it was created with the old outbound schema
+  const webhookCols = db.prepare('PRAGMA table_info(webhooks)').all().map(c => c.name);
+  if (webhookCols.includes('url')) {
+    log.info('DB', 'Migrating webhooks table to inbound schema (dropping old data)');
+    db.exec('DROP TABLE webhooks');
+    db.exec(`
+      CREATE TABLE webhooks (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        name             TEXT NOT NULL,
+        token            TEXT NOT NULL UNIQUE,
+        phone_number     TEXT NOT NULL,
+        message_template TEXT NOT NULL DEFAULT '{{msg}}',
+        active           INTEGER NOT NULL DEFAULT 1,
+        created_at       TEXT DEFAULT (datetime('now'))
+      );
+    `);
+  }
 
   log.info('DB', 'Initialized:', DB_PATH);
 }
@@ -162,23 +178,28 @@ function listWebhooks() {
   return getDB().prepare('SELECT * FROM webhooks ORDER BY created_at DESC').all();
 }
 
-function createWebhook({ name, phone_number, url, method = 'POST', headers, events = 'received' }) {
+function getWebhookByToken(token) {
+  return getDB().prepare('SELECT * FROM webhooks WHERE token = ?').get(token) || null;
+}
+
+function createWebhook({ name, phone_number, message_template = '{{msg}}' }) {
   const db     = getDB();
+  const token  = uuidv4().replace(/-/g, '');
   const result = db.prepare(
-    'INSERT INTO webhooks (name, phone_number, url, method, headers, events) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(name, phone_number || null, url, method, headers ? JSON.stringify(headers) : null, events);
+    'INSERT INTO webhooks (name, token, phone_number, message_template) VALUES (?, ?, ?, ?)'
+  ).run(name, token, phone_number, message_template);
   return db.prepare('SELECT * FROM webhooks WHERE id = ?').get(result.lastInsertRowid);
 }
 
 function updateWebhook(id, fields) {
   const db      = getDB();
-  const allowed = ['name', 'phone_number', 'url', 'method', 'headers', 'events', 'active'];
+  const allowed = ['name', 'phone_number', 'message_template', 'active'];
   const sets    = [];
   const values  = [];
   for (const [k, v] of Object.entries(fields)) {
     if (allowed.includes(k)) {
       sets.push(`${k} = ?`);
-      values.push(k === 'headers' && v && typeof v === 'object' ? JSON.stringify(v) : v);
+      values.push(v);
     }
   }
   if (!sets.length) return db.prepare('SELECT * FROM webhooks WHERE id = ?').get(id);
@@ -189,15 +210,6 @@ function updateWebhook(id, fields) {
 
 function deleteWebhook(id) {
   getDB().prepare('DELETE FROM webhooks WHERE id = ?').run(id);
-}
-
-function getActiveWebhooksForEvent(event, phoneNumber) {
-  return getDB().prepare(`
-    SELECT * FROM webhooks
-    WHERE active = 1
-      AND (events = ? OR events = 'both')
-      AND (phone_number IS NULL OR phone_number = ?)
-  `).all(event, phoneNumber);
 }
 
 // ── Messages ──────────────────────────────────────────────────────────────────
@@ -242,6 +254,6 @@ module.exports = {
   initDB, getDB, getConfig, setConfig, getAllConfig,
   getAdmin, updateAdminPassword,
   createToken, listTokens, getTokenByValue, deleteToken, toggleToken,
-  listWebhooks, createWebhook, updateWebhook, deleteWebhook, getActiveWebhooksForEvent,
+  listWebhooks, getWebhookByToken, createWebhook, updateWebhook, deleteWebhook,
   saveMessage, updateMessageStatus, listMessages, messageExistsByDeviceId, getMessageStats,
 };
