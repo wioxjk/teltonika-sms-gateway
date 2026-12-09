@@ -31,6 +31,14 @@
  *   POST   /api/auth/logout
  *   GET    /api/auth/me
  *   PUT    /api/auth/password
+ *
+ * SIM Switch (requires API token OR session):
+ *   GET    /api/sim/status
+ *   GET    /api/sim/config
+ *   PUT    /api/sim/config
+ *   GET    /api/sim/log
+ *   POST   /api/sim/switch
+ *   GET    /api/sim/active
  */
 
 const router = require('express').Router();
@@ -286,6 +294,77 @@ router.post('/sms/poll', requireSession, async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     log.error('API', 'Manual poll failed:', err.message);
+    res.status(502).json({ error: err.message });
+  }
+});
+
+// SIM Switch routes
+router.get('/sim/status', requireAny, async (req, res) => {
+  try {
+    const modemId = req.query.modem_id;
+    const status = await teltonika.getSIMStatus(modemId);
+    res.json(status);
+  } catch (err) {
+    log.error('API', 'Get SIM status failed:', err.message);
+    res.status(502).json({ error: err.message });
+  }
+});
+
+router.get('/sim/config', requireAny, async (req, res) => {
+  try {
+    const modemId = req.query.modem_id;
+    const config = await teltonika.getSIMConfig(modemId);
+    res.json(config);
+  } catch (err) {
+    log.error('API', 'Get SIM config failed:', err.message);
+    res.status(502).json({ error: err.message });
+  }
+});
+
+router.put('/sim/config', requireAny, async (req, res) => {
+  try {
+    const modemId = req.query.modem_id;
+    const config = req.body;
+    const result = await teltonika.updateSIMConfig(modemId, config);
+    res.json(result);
+  } catch (err) {
+    log.error('API', 'Update SIM config failed:', err.message);
+    res.status(502).json({ error: err.message });
+  }
+});
+
+router.get('/sim/log', requireAny, async (req, res) => {
+  try {
+    const modemId = req.query.modem_id;
+    const log = await teltonika.getSIMLog(modemId);
+    res.json(log);
+  } catch (err) {
+    log.error('API', 'Get SIM log failed:', err.message);
+    res.status(502).json({ error: err.message });
+  }
+});
+
+router.post('/sim/switch', requireAny, async (req, res) => {
+  try {
+    const { modem_id, sim_slot } = req.body;
+    if (!sim_slot) {
+      return res.status(400).json({ error: 'sim_slot is required' });
+    }
+    const result = await teltonika.switchSIM(modem_id, sim_slot);
+    res.json(result);
+  } catch (err) {
+    log.error('API', 'Switch SIM failed:', err.message);
+    res.status(502).json({ error: err.message });
+  }
+});
+
+router.get('/sim/active', requireAny, async (req, res) => {
+  try {
+    const modemId = req.query.modem_id;
+    const status = await teltonika.getActiveSIM(modemId);
+    res.json(status);
+  } catch (err) {
+    log.error('API', 'Get active SIM failed:', err.message);
     res.status(502).json({ error: err.message });
   }
 });

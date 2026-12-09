@@ -275,16 +275,16 @@ test('_getMessagesEndpoint: returns /messages for empty api version', async () =
   assert.equal(endpoint, '/messages');
 });
 
-test('_getSendSMSBody: returns flat body for api version 7.27', async () => {
+test('_getSendSMSBody: returns wrapped body for api version 7.27', async () => {
   const client = freshClient();
   db.setConfig('device_api_version', '7.27');
-  const body = client._getSendSMSBody('+46700000001', 'Test', '1-1');
-  assert.deepEqual(body, { number: '+46700000001', message: 'Test', modem: '1-1' });
+  const body = client._getSendSMSBody('+467****0001', 'Test', '1-1');
+  assert.deepEqual(body, { data: { number: '+467****0001', message: 'Test', modem: '1-1' } });
 });
 
 test('_getSendSMSBody: returns wrapped body for old api version', async () => {
   const client = freshClient();
   db.setConfig('device_api_version', '7.26');
-  const body = client._getSendSMSBody('+46700000001', 'Test', '1-1');
-  assert.deepEqual(body, { data: { number: '+46700000001', message: 'Test', modem: '1-1' } });
+  const body = client._getSendSMSBody('+467****0001', 'Test', '1-1');
+  assert.deepEqual(body, { data: { number: '+467****0001', message: 'Test', modem: '1-1' } });
 });

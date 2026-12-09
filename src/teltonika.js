@@ -58,11 +58,12 @@ class TeltonikaClient {
    */
   _getSendSMSBody(number, message, modem) {
     const apiVersion = (getConfig('device_api_version') || '').toLowerCase();
-    // For firmware 7.27, use flat body without data wrapper
-    // For older versions, use { data: {...} } wrapper
+    // For firmware 7.27 (RUT9M_R_00.07.24.10), use { data: {...} } wrapper
+    // This is the format that works with the actual device API
     if (apiVersion === '7.27' || apiVersion === 'new') {
-      return { number, message, modem };
+      return { data: { number, message, modem } };
     }
+    // For older versions, also use { data: {...} } wrapper (default)
     return { data: { number, message, modem } };
   }
 
@@ -250,6 +251,86 @@ class TeltonikaClient {
         api_version: getConfig('device_api_version') || 'unknown'
       };
     }
+  }
+
+  /**
+   * Get SIM switch status for all modems or a specific modem.
+   * @param {string} [modemId] - Optional modem identifier (e.g., '1-1')
+   * @returns {object} SIM switch status
+   */
+  async getSIMStatus(modemId) {
+    const path = modemId ? `/sim_switch/status/${modemId}` : '/sim_switch/status';
+    log.debug('Teltonika', `Getting SIM switch status${modemId ? ` for modem ${modemId}` : ''}`);
+    const response = await this._request('GET', path);
+    return response.data;
+  }
+
+  /**
+   * Get SIM switch configuration for all modems or a specific modem.
+   * @param {string} [modemId] - Optional modem identifier
+   * @returns {object} SIM switch configuration
+   */
+  async getSIMConfig(modemId) {
+    const path = modemId ? `/sim_switch/config/${modemId}` : '/sim_switch/config';
+    log.debug('Teltonika', `Getting SIM switch config${modemId ? ` for modem ${modemId}` : ''}`);
+    const response = await this._request('GET', path);
+    return response.data;
+  }
+
+  /**
+   * Update SIM switch configuration for all modems or a specific modem.
+   * @param {string} [modemId] - Optional modem identifier
+   * @param {object} config - Configuration to update
+   * @returns {object} Update response
+   */
+  async updateSIMConfig(modemId, config) {
+    const path = modemId ? `/sim_switch/config/${modemId}` : '/sim_switch/config';
+    log.debug('Teltonika', `Updating SIM switch config${modemId ? ` for modem ${modemId}` : ''}`);
+    const response = await this._request('PUT', path, config);
+    return response.data;
+  }
+
+  /**
+   * Get SIM switch operation log for all modems or a specific modem.
+   * @param {string} [modemId] - Optional modem identifier
+   * @returns {object} SIM switch log
+   */
+  async getSIMLog(modemId) {
+    const path = modemId ? `/sim_switch/log/${modemId}` : '/sim_switch/log';
+    log.debug('Teltonika', `Getting SIM switch log${modemId ? ` for modem ${modemId}` : ''}`);
+    const response = await this._request('GET', path);
+    return response.data;
+  }
+
+  /**
+   * Switch SIM card on a specific modem.
+   * For RUT9M_R_00.07.24.10, this updates the SIM switch configuration.
+   * @param {string} modemId - Modem identifier (e.g., '1-1')
+   * @param {string} simSlot - SIM slot to switch to (e.g., 'sim1', 'sim2')
+   * @returns {object} Switch response
+   */
+  async switchSIM(modemId, simSlot) {
+    const modem = modemId || getConfig('device_modem') || '1-1';
+    log.info('Teltonika', `Switching ${modem} to SIM slot ${simSlot}`);
+    
+    // For firmware 7.27, we need to update the SIM switch configuration
+    // The exact format depends on the device, but typically we set the active SIM
+    const config = { data: { active_sim: simSlot } };
+    
+    const response = await this.updateSIMConfig(modem, config);
+    log.debug('Teltonika', 'SIM switch response:', JSON.stringify(response));
+    return response;
+  }
+
+  /**
+   * Get current active SIM for a modem.
+   * @param {string} [modemId] - Optional modem identifier
+   * @returns {object} Current SIM information
+   */
+  async getActiveSIM(modemId) {
+    const modem = modemId || getConfig('device_modem') || '1-1';
+    const status = await this.getSIMStatus(modem);
+    return status;
   }
 }
 
