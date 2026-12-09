@@ -93,6 +93,7 @@ function initDB() {
     device_username: process.env.DEVICE_USERNAME || 'admin',
     device_password: process.env.DEVICE_PASSWORD || '',
     device_modem:    process.env.DEVICE_MODEM    || '1-1',
+    device_api_version: process.env.DEVICE_API_VERSION || '7.27',
     poll_interval:   process.env.POLL_INTERVAL   || '30',
   };
   for (const [key, value] of Object.entries(defaults)) upsert.run(key, value);

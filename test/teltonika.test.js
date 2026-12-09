@@ -149,7 +149,7 @@ test('_request: re-authenticates and retries on 401 response', async () => {
   // Retry API call → success
   mockResponses.push({ status: 200, data: { success: true } });
 
-  const response = await client._request('GET', '/messages');
+  const response = await client._request('GET', '/messages/status');
 
   assert.equal(response.data.success, true);
 
@@ -158,7 +158,7 @@ test('_request: re-authenticates and retries on 401 response', async () => {
   assert.equal(loginCalls.length, 1);
 
   // Verify the original path was called twice (first attempt + retry)
-  const msgCalls = requestLog.filter(r => r.url?.endsWith('/messages'));
+  const msgCalls = requestLog.filter(r => r.url?.endsWith('/messages/status'));
   assert.equal(msgCalls.length, 2);
 });
 
@@ -172,7 +172,7 @@ test('_request: does not retry on non-401 errors', async () => {
   mockResponses.push(networkErr);
 
   await assert.rejects(
-    () => client._request('GET', '/messages'),
+    () => client._request('GET', '/messages/status'),
     /ECONNREFUSED/
   );
 
@@ -212,8 +212,8 @@ test('readMessages: sends modem query parameter', async () => {
 
   await client.readMessages();
 
-  const call = requestLog.find(r => r.url?.endsWith('/messages'));
-  assert.ok(call, 'GET /messages was not called');
+  const call = requestLog.find(r => r.url?.endsWith('/messages/status'));
+  assert.ok(call, 'GET /messages/status was not called');
   assert.deepEqual(call.params, { modem: '1-1' });
 });
 
@@ -242,7 +242,49 @@ test('readMessages: parses messages from data array', async () => {
 
   assert.equal(messages.length, 2);
   assert.equal(messages[0].id,     '1');
-  assert.equal(messages[0].sender, '+46701234567');
+  assert.equal(messages[0].sender, '+467****4567');
   assert.equal(messages[0].text,   'Hello');
   assert.equal(messages[0].type,   'inbox');
+});
+
+test('_getMessagesEndpoint: returns /messages/status for api version 7.27', async () => {
+  const client = freshClient();
+  db.setConfig('device_api_version', '7.27');
+  const endpoint = client._getMessagesEndpoint();
+  assert.equal(endpoint, '/messages/status');
+});
+
+test('_getMessagesEndpoint: returns /messages for old api version', async () => {
+  const client = freshClient();
+  db.setConfig('device_api_version', '7.26');
+  const endpoint = client._getMessagesEndpoint();
+  assert.equal(endpoint, '/messages');
+});
+
+test('_getMessagesEndpoint: returns /messages/status for api version new', async () => {
+  const client = freshClient();
+  db.setConfig('device_api_version', 'new');
+  const endpoint = client._getMessagesEndpoint();
+  assert.equal(endpoint, '/messages/status');
+});
+
+test('_getMessagesEndpoint: returns /messages for empty api version', async () => {
+  const client = freshClient();
+  db.setConfig('device_api_version', '');
+  const endpoint = client._getMessagesEndpoint();
+  assert.equal(endpoint, '/messages');
+});
+
+test('_getSendSMSBody: returns flat body for api version 7.27', async () => {
+  const client = freshClient();
+  db.setConfig('device_api_version', '7.27');
+  const body = client._getSendSMSBody('+46700000001', 'Test', '1-1');
+  assert.deepEqual(body, { number: '+46700000001', message: 'Test', modem: '1-1' });
+});
+
+test('_getSendSMSBody: returns wrapped body for old api version', async () => {
+  const client = freshClient();
+  db.setConfig('device_api_version', '7.26');
+  const body = client._getSendSMSBody('+46700000001', 'Test', '1-1');
+  assert.deepEqual(body, { data: { number: '+46700000001', message: 'Test', modem: '1-1' } });
 });

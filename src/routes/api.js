@@ -106,7 +106,7 @@ router.get('/config', requireSession, (req, res) => {
 });
 
 router.put('/config', requireSession, (req, res) => {
-  const allowed = ['device_ip', 'device_username', 'device_modem', 'poll_interval'];
+  const allowed = ['device_ip', 'device_username', 'device_modem', 'device_api_version', 'poll_interval'];
   for (const [key, value] of Object.entries(req.body || {})) {
     if (allowed.includes(key)) setConfig(key, value);
   }

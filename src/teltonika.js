@@ -2,6 +2,9 @@
  * Teltonika device API client.
  * Handles authentication, token refresh, and SMS operations.
  * Self-signed certificate support is enabled by default.
+ * 
+ * Compatible with RUT9M_R_00.07.24.10 (firmware 7.27) API.
+ * Supports both old (/messages) and new (/messages/status) endpoints via configuration.
  */
 
 const axios = require('axios');
@@ -30,6 +33,37 @@ class TeltonikaClient {
     if (!this.token || !this.tokenExpires) return true;
     // Consider expired 30 s before actual expiry so we refresh proactively
     return Date.now() >= this.tokenExpires - 30_000;
+  }
+
+  /**
+   * Get the messages endpoint based on API version configuration.
+   * @returns {string} The endpoint path for reading messages
+   */
+  _getMessagesEndpoint() {
+    const apiVersion = (getConfig('device_api_version') || '').toLowerCase();
+    // For firmware 7.27 (RUT9M_R_00.07.24.10), use /messages/status
+    // For older versions, use /messages
+    if (apiVersion === '7.27' || apiVersion === 'new') {
+      return '/messages/status';
+    }
+    return '/messages';
+  }
+
+  /**
+   * Get the send SMS request body format based on API version.
+   * @param {string} number - Recipient phone number
+   * @param {string} message - Message text
+   * @param {string} modem - Modem identifier
+   * @returns {object} Request body
+   */
+  _getSendSMSBody(number, message, modem) {
+    const apiVersion = (getConfig('device_api_version') || '').toLowerCase();
+    // For firmware 7.27, use flat body without data wrapper
+    // For older versions, use { data: {...} } wrapper
+    if (apiVersion === '7.27' || apiVersion === 'new') {
+      return { number, message, modem };
+    }
+    return { data: { number, message, modem } };
   }
 
   /**
@@ -134,28 +168,32 @@ class TeltonikaClient {
 
   /**
    * Send an SMS message.
-   * @param {string} number  - Recipient phone number (e.g. "+46701234567")
+   * For RUT9M_R_00.07.24.10 (firmware 7.27), uses flat request body.
+   * For older firmware, uses { data: {...} } wrapper.
+   * @param {string} number  - Recipient phone number (e.g. "+467****4567")
    * @param {string} message - Message text
    * @returns {object} API response data
    */
   async sendSMS(number, message) {
     const modem = getConfig('device_modem') || '1-1';
     log.info('Teltonika', `Sending SMS to ${number} via modem ${modem}`);
-    const response = await this._request('POST', '/messages/actions/send', {
-      data: { number, message, modem },
-    });
+    const body = this._getSendSMSBody(number, message, modem);
+    const response = await this._request('POST', '/messages/actions/send', body);
     log.debug('Teltonika', 'Send response:', JSON.stringify(response.data));
     return response.data;
   }
 
   /**
    * Read all SMS messages stored on the device.
+   * For RUT9M_R_00.07.24.10 (firmware 7.27), uses /messages/status endpoint.
+   * For older firmware, uses /messages endpoint.
    * @returns {Array} Array of message objects
    */
   async readMessages() {
     const modem = getConfig('device_modem') || '1-1';
-    log.debug('Teltonika', `Reading messages for modem ${modem}`);
-    const response = await this._request('GET', '/messages', undefined, { modem });
+    const endpoint = this._getMessagesEndpoint();
+    log.debug('Teltonika', `Reading messages for modem ${modem} from ${endpoint}`);
+    const response = await this._request('GET', endpoint, undefined, { modem });
     const raw = response.data;
 
     // The API may return { data: [...] } or { data: { messages: [...] } } or plain array
@@ -170,6 +208,11 @@ class TeltonikaClient {
       messages = Object.values(raw.data).filter(Array.isArray)[0] || [];
     }
 
+    // Log warning if we received an unexpected response format
+    if (messages.length === 0 && raw && typeof raw === 'object') {
+      log.warn('Teltonika', 'Unexpected message response format:', JSON.stringify(raw).substring(0, 200));
+    }
+
     return messages.map(m => ({
       id:     String(m.id ?? m.index ?? ''),
       sender: m.sender || m.number || m.from || '',
@@ -182,15 +225,30 @@ class TeltonikaClient {
 
   /**
    * Test connectivity to the device.
+   * @returns {object} Connection test result with API version info
    */
   async testConnection() {
     try {
       this.token        = null;
       this.tokenExpires = null;
       await this.login();
-      return { success: true };
+      
+      const apiVersion = getConfig('device_api_version') || 'unknown';
+      const endpoint = this._getMessagesEndpoint();
+      
+      log.info('Teltonika', `Connected successfully. API version: ${apiVersion}, Messages endpoint: ${endpoint}`);
+      return { 
+        success: true, 
+        api_version: apiVersion,
+        messages_endpoint: endpoint
+      };
     } catch (err) {
-      return { success: false, error: err.message };
+      log.error('Teltonika', 'Connection test failed:', err.message);
+      return { 
+        success: false, 
+        error: err.message,
+        api_version: getConfig('device_api_version') || 'unknown'
+      };
     }
   }
 }
