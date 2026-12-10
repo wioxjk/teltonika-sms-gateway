@@ -228,11 +228,143 @@ Features:
 
 MIT License - see LICENSE file for details.
 
-## Support
+## Database & Backup
 
-For issues or questions:
-- Check the [GitHub Issues](https://github.com/wioxjk/teltonika-sms-gateway/issues)
-- Review the [Teltonika API Documentation](https://developers.teltonika-networks.com/)
+### Storage Location
+
+All application data is stored in a local SQLite database:
+
+- **Default location:** `./data/sms-gateway.db` (relative to the application root)
+- **Custom location:** Set `DB_PATH` environment variable to specify a different path
+
+### What's Stored
+
+| Data Type | Table | Description |
+|-----------|-------|-------------|
+| Device Configuration | `config` | Device IP, username, password, modem settings, API version |
+| Admin Users | `admins` | Web UI admin credentials (passwords are hashed) |
+| API Tokens | `api_tokens` | API authentication tokens for external applications |
+| Webhooks | `webhooks` | Webhook configurations (URL, phone number, template) |
+| SMS Messages | `messages` | Sent and received SMS messages with timestamps |
+
+### Backup
+
+#### Manual Backup
+
+```bash
+# Create a backup of the database file
+cp ./data/sms-gateway.db ./backups/sms-gateway-$(date +%Y%m%d-%H%M%S).db
+
+# Or use sqlite3 to create a dump
+sqlite3 ./data/sms-gateway.db ".dump" > ./backups/sms-gateway-$(date +%Y%m%d-%H%M%S).sql
+```
+
+#### Automated Backup Script
+
+```bash
+#!/bin/bash
+# backup.sh - Backup SMS Gateway database
+
+BACKUP_DIR="./backups"
+DATE=$(date +%Y%m%d-%H%M%S)
+DB_FILE="./data/sms-gateway.db"
+
+mkdir -p "$BACKUP_DIR"
+cp "$DB_FILE" "$BACKUP_DIR/sms-gateway-$DATE.db"
+
+# Keep only last 30 backups
+ls -t "$BACKUP_DIR"/sms-gateway-*.db | tail -n +31 | xargs rm -f 2>/dev/null
+
+echo "Backup created: $BACKUP_DIR/sms-gateway-$DATE.db"
+```
+
+Run this script periodically via cron:
+```bash
+# Add to crontab (runs daily at 2 AM)
+0 2 * * * /path/to/backup.sh
+```
+
+### Restore
+
+#### From Database File
+
+```bash
+# Stop the server
+pkill -f "node server.js"
+
+# Restore the database file
+cp ./backups/sms-gateway-20241209-120000.db ./data/sms-gateway.db
+
+# Start the server
+node server.js
+```
+
+#### From SQL Dump
+
+```bash
+# Stop the server
+pkill -f "node server.js"
+
+# Restore from SQL dump
+sqlite3 ./data/sms-gateway.db < ./backups/sms-gateway-20241209-120000.sql
+
+# Start the server
+node server.js
+```
+
+### Database Schema
+
+The database uses the following tables:
+
+```sql
+-- Device configuration
+CREATE TABLE config (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Admin users
+CREATE TABLE admins (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  username   TEXT NOT NULL UNIQUE,
+  password   TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- API tokens
+CREATE TABLE api_tokens (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL,
+  token      TEXT NOT NULL UNIQUE,
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Webhooks
+CREATE TABLE webhooks (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  name             TEXT NOT NULL,
+  token            TEXT NOT NULL UNIQUE,
+  phone_number     TEXT NOT NULL,
+  message_template TEXT NOT NULL DEFAULT '{{msg}}',
+  active           INTEGER NOT NULL DEFAULT 1,
+  created_at       TEXT DEFAULT (datetime('now'))
+);
+
+-- SMS messages
+CREATE TABLE messages (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  direction     TEXT NOT NULL,
+  phone_number  TEXT NOT NULL,
+  message       TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'pending',
+  device_msg_id TEXT,
+  created_at    TEXT DEFAULT (datetime('now'))
+);
+```
+
+> **Note:** When restoring a database, ensure the server is stopped to prevent corruption. The database file is locked while the server is running.
+
 
 ## Acknowledgments
 
